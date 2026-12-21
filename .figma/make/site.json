@@ -1,0 +1,10 @@
+{
+  "description": "Explore a character showcase where Deonte walks through a responsive animated world, with cursor-driven parallax on desktop and automatic motion on mobile.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
