@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject } from 'react'
-import deonteImage from './Deonte.webp?inline'
+import deonteImage from './Deonte.webp'
 import { createDeonteRig } from './deonteRig'
 
 const navigation = [
