@@ -7,11 +7,10 @@ const navigation = [
   ['Home', '#home'], ['About', '#about'], ['Experience', '#experience'], ['Contact', '#contact'],
 ]
 
-function Icon({ name, size = 18 }: { name: 'arrow' | 'down' | 'left' | 'pause' | 'play' | 'cursor'; size?: number }) {
+function Icon({ name, size = 18 }: { name: 'arrow' | 'down' | 'cursor'; size?: number }) {
   const paths = {
     arrow: 'M4 12h15m-6-6 6 6-6 6', down: 'M12 4v15m-6-6 6 6 6-6',
-    left: 'M20 12H5m6 6-6-6 6-6', pause: 'M9 5v14m6-14v14',
-    play: 'm8 5 12 7-12 7Z', cursor: 'm5 3 14 9-7 1-3 7Z',
+    cursor: 'm5 3 14 9-7 1-3 7Z',
   }
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>
 }
@@ -85,20 +84,16 @@ const deadZone = 0.09
 const clampOffset = (value: number) => Math.min(1, Math.max(-1, value))
 const layerSpeeds = [.25, .6, 1]
 
-function useStageMotion(stage: RefObject<HTMLDivElement | null>, paused: boolean) {
+function useStageMotion(stage: RefObject<HTMLDivElement | null>) {
   const input = useRef({ offset: 0, last: -Infinity, touchStart: null as number | null, touch: false })
-  const stopped = useRef(paused)
-  useEffect(() => { stopped.current = paused }, [paused])
 
   useEffect(() => {
     const node = stage.current
     if (!node) return
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    const mobile = matchMedia('(hover: none), (pointer: coarse), (max-width: 767px)')
     const tracks = node.querySelectorAll<HTMLElement>('[data-track]')
     const canvas = node.querySelector<HTMLCanvasElement>('[data-rig]')!
     const actor = node.querySelector<HTMLElement>('[data-actor]')!
-    const clock = node.querySelector<HTMLElement>('[data-clock]')!
     const tile = tracks[0].firstElementChild!
     const measureTile = () => Math.max(tile.getBoundingClientRect().width, 1)
     let width = measureTile()
@@ -126,19 +121,18 @@ function useStageMotion(stage: RefObject<HTMLDivElement | null>, paused: boolean
     let phase = 0
     let walk = 0
     let breath = 0
-    let renderedHalt = false
-    let previousStatus = ''
+    let renderedReducedMotion = false
     function tick(now: number) {
       const dt = lastTime ? Math.min((now - lastTime) / 1000, .05) : 0
       lastTime = now
       frame = requestAnimationFrame(tick)
-      const halted = reduced.matches || stopped.current
-      if (!halted) cycle = (cycle + dt) % 9.8
+      const reducedMotion = reduced.matches
+      if (!reducedMotion) cycle = (cycle + dt) % 9.8
       const manual = now - input.current.last < (input.current.touch ? 1700 : 600)
       const automatic = cycle < 3.7 ? -.67 : cycle < 4.2 ? 0 : cycle < 8 ? .67 : 0
-      let target = halted ? 0 : manual ? input.current.offset : mobile.matches ? automatic : 0
+      let target = reducedMotion ? 0 : manual ? input.current.offset : automatic
       if (Math.abs(target) < deadZone) target = 0
-      speed = halted ? 0 : speed + (target - speed) * (1 - Math.exp(-dt * 7))
+      speed = reducedMotion ? 0 : speed + (target - speed) * (1 - Math.exp(-dt * 7))
       if (Math.abs(speed) < .002 && !target) speed = 0
       if (target && Math.abs(speed) > .035 && Math.sign(speed) === Math.sign(target)) facing = Math.sign(target)
       travel += speed * dt * 235
@@ -149,19 +143,14 @@ function useStageMotion(stage: RefObject<HTMLDivElement | null>, paused: boolean
         if (track.style.transform !== offset) track.style.transform = offset
       })
       const magnitude = Math.abs(speed)
-      walk = halted ? 0 : walk + (Math.min(1, magnitude * 1.55) - walk) * (1 - Math.exp(-dt * 11))
-      if (!halted) {
+      walk = reducedMotion ? 0 : walk + (Math.min(1, magnitude * 1.55) - walk) * (1 - Math.exp(-dt * 11))
+      if (!reducedMotion) {
         phase = (phase + dt * Math.min(1, magnitude * 3) / .82) % 1
         breath = (breath + dt / 3.1) % 1
       }
-      if (draw && actorVisible && (!halted || !renderedHalt)) {
-        draw(phase, walk, halted ? 0 : (1 - walk) * Math.sin(breath * Math.PI * 2) * 2.5, facing)
-        renderedHalt = halted
-      }
-      const status = halted ? 'Paused' : Math.abs(speed) < .06 ? 'Idle' : facing < 0 ? 'Moving left' : 'Moving right'
-      if (status !== previousStatus) {
-        clock.textContent = status
-        previousStatus = status
+      if (draw && actorVisible && (!reducedMotion || !renderedReducedMotion)) {
+        draw(phase, walk, reducedMotion ? 0 : (1 - walk) * Math.sin(breath * Math.PI * 2) * 2.5, facing)
+        renderedReducedMotion = reducedMotion
       }
     }
     frame = requestAnimationFrame(tick)
@@ -177,7 +166,6 @@ function useStageMotion(stage: RefObject<HTMLDivElement | null>, paused: boolean
     Object.assign(input.current, { offset: clampOffset(offset), last: performance.now(), touch })
   }
   function track(event: PointerEvent<HTMLDivElement>) {
-    if (event.target instanceof Element && event.target.closest('button')) return
     const { width } = event.currentTarget.getBoundingClientRect()
     if (event.pointerType === 'touch') {
       if (input.current.touchStart !== null) drive((event.clientX - input.current.touchStart) / (width * .24), true)
@@ -189,12 +177,11 @@ function useStageMotion(stage: RefObject<HTMLDivElement | null>, paused: boolean
     drive((event.clientX - actorCenter) / (width / 2))
   }
   function touchStart(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'touch' || (event.target instanceof Element && event.target.closest('button, a'))) return
+    if (event.pointerType !== 'touch' || (event.target instanceof Element && event.target.closest('a'))) return
     input.current.touchStart = event.clientX
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   return {
-    drive,
     pointerEvents: {
       onPointerMove: track, onPointerDown: touchStart,
       onPointerUp: () => { input.current.touchStart = null },
@@ -234,36 +221,27 @@ function Deonte() {
   )
 }
 
-function StageControls({ paused, toggle, drive }: { paused: boolean; toggle: () => void; drive: (offset: number, touch?: boolean) => void }) {
+function StageControls() {
   return (
-      <div className="flex flex-wrap items-center justify-between gap-3 md:justify-end md:gap-4">
-        <div className="flex items-center gap-2 text-paper">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full border border-paper/35"><Icon name="cursor" size={17} /></span>
-          <div>
-            <p className="font-mono text-xs font-bold tracking-[.13em]">WALK CONTROLS</p>
-            <p className="text-sm text-[#f0ebe2]"><span className="hidden [@media(hover:hover)_and_(min-width:768px)]:inline">Move right or left of Deonte</span><span className="[@media(hover:hover)_and_(min-width:768px)]:hidden">Swipe to explore</span></p>
-          </div>
-        </div>
-        <div className="flex items-center gap-0.5 rounded-full border border-paper/35 bg-[#182625] p-0.5">
-          <span data-clock className="sr-only">Idle</span>
-          <button type="button" aria-label="Move left" disabled={paused} onClick={() => drive(-.85, true)} className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-paper hover:text-ink disabled:cursor-default disabled:text-[#9daaa2] disabled:hover:bg-transparent"><Icon name="left" /></button>
-          <button type="button" aria-label={paused ? 'Resume stage motion' : 'Pause stage motion'} onClick={toggle} className="grid size-11 cursor-pointer place-items-center rounded-full bg-paper text-ink hover:bg-orange"><Icon name={paused ? 'play' : 'pause'} /></button>
-          <button type="button" aria-label="Move right" disabled={paused} onClick={() => drive(.85, true)} className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-paper hover:text-ink disabled:cursor-default disabled:text-[#9daaa2] disabled:hover:bg-transparent"><Icon name="arrow" /></button>
-        </div>
+    <div className="flex items-center gap-2 text-paper md:justify-end">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full border border-paper/35"><Icon name="cursor" size={17} /></span>
+      <div>
+        <p className="font-mono text-xs font-bold tracking-[.13em]">AUTO WALK</p>
+        <p className="text-sm text-[#f0ebe2]"><span className="hidden [@media(hover:hover)_and_(min-width:768px)]:inline">Move right or left of Deonte</span><span className="[@media(hover:hover)_and_(min-width:768px)]:hidden">Swipe to steer</span></p>
       </div>
+    </div>
   )
 }
 
 const experience = [
   ['01', 'Find your pace.', 'Move farther from Deonte to pick up speed. Return your cursor to his position to slow down.'],
-  ['02', 'Change direction.', 'Move your cursor to his right to walk right, or to his left to walk left. You can also swipe the stage or use the arrow buttons.'],
-  ['03', 'Take a breath.', 'Step away from the controls to let the street settle, or pause the stage whenever you like.'],
+  ['02', 'Change direction.', 'Move your cursor to his right to walk right, or to his left to walk left. On touchscreens, swipe to steer.'],
+  ['03', 'Take a breath.', 'The scene moves on its own, with a short pause between walks.'],
 ]
 
 export default function App() {
   const stage = useRef<HTMLDivElement>(null)
-  const [paused, setPaused] = useState(false)
-  const { drive, pointerEvents } = useStageMotion(stage, paused)
+  const { pointerEvents } = useStageMotion(stage)
   return (
     <div ref={stage} {...pointerEvents} className="relative isolate touch-pan-y bg-ink text-paper">
       <Environment />
@@ -291,7 +269,7 @@ export default function App() {
               <a href="#about" className="grid size-11 shrink-0 place-items-center rounded-full border border-paper/40 transition-colors hover:bg-paper hover:text-ink" aria-label="Scroll to About"><Icon name="down" size={16} /></a>
               <p className="font-mono text-xs font-bold tracking-[.13em] text-paper"><span className="text-orange">01</span> / SUNSET DISTRICT</p>
             </div>
-            <StageControls paused={paused} toggle={() => setPaused(p => !p)} drive={drive} />
+            <StageControls />
           </div>
       </section>
       <section id="about" className="px-6 py-18 sm:px-[8vw]">
